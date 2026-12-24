@@ -20,7 +20,7 @@ SIGNATURES: list[tuple[str, str, str]] = [
     (r"seedance|doubao.*video", "generator", "Seedance"),
     (r"hailuo|minimax", "generator", "MiniMax/Hailuo"),
     (r"\bveo\b|google.*(deepmind|veo)|synthid", "generator", "Google Veo"),
-    (r"\bsora\b|openai", "generator", "OpenAI Sora"),
+    (r"\bsora\b", "generator", "OpenAI Sora"),
     (r"runway|gen-?4", "generator", "Runway"),
     (r"pika", "generator", "Pika"),
     (r"vidu|shengshu|生数", "generator", "Vidu"),
@@ -60,6 +60,9 @@ def _flatten_tags(raw: dict) -> dict[str, str]:
         for k, v in (s.get("tags") or {}).items():
             tags[f"stream{i}.{k}"] = str(v)
     return tags
+
+
+_DESCRIPTIVE_TAGS = {"title", "description", "comment", "synopsis", "keywords", "artist"}
 
 
 _SKIP_BOXES = {b"mdat", b"free", b"skip", b"wide"}
@@ -155,13 +158,28 @@ def provenance(info: VideoInfo) -> dict:
     blob = " ".join(f"{k}={v}" for k, v in tags.items() if "aigc" not in k.lower())
     raw_bytes = _scan_bytes(path)
     strings = _printable_strings(raw_bytes)
+    descriptive = {
+        key: value for key, value in lower_tags.items()
+        if key.split(".", 1)[-1] in _DESCRIPTIVE_TAGS
+    }
+    generator_tags = " ".join(
+        f"{key}={value}" for key, value in lower_tags.items()
+        if key not in descriptive and "aigc" not in key
+    )
+    # Container strings also include the same titles and captions. Keep those from
+    # reappearing as weak generator evidence after filtering the structured tags.
+    generator_bytes = raw_bytes
+    for value in sorted(set(descriptive.values()) - {""}, key=len, reverse=True):
+        generator_bytes = generator_bytes.replace(value.encode("utf-8"), b"\x00")
+    generator_strings = _printable_strings(generator_bytes)
     for pattern, cat, label in SIGNATURES:
-        if re.search(pattern, blob, re.I):
+        metadata = generator_tags if cat == "generator" else blob
+        container_strings = generator_strings if cat == "generator" else strings
+        if re.search(pattern, metadata, re.I):
             hints[cat].append(label)
             evidence.append({"kind": f"{cat}_signature", "detail": T("元数据包含 {l}", "Metadata contains {l}", l=label), "weight": "medium"})
-        elif cat in ("generator", "renderer", "editor") and re.search(rf"\b(?:{pattern})\b", strings, re.I):
-            # weaker: readable string inside container boxes (udta/uuid/xmp); a generator name here is only a hint
-            # for the report, it does not move the score (short names like "veo" also occur by chance)
+        elif cat in ("generator", "renderer", "editor") and re.search(rf"\b(?:{pattern})\b", container_strings, re.I):
+            # A string in container bytes is weaker than a structured tag.
             hints[f"{cat}_weak" if cat == "generator" else cat].append(f"{label}?")
             evidence.append({"kind": f"{cat}_bytes", "detail": T("容器内可读字符串出现 {l}", "Readable string {l} found inside the container", l=label), "weight": "weak"})
 

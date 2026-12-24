@@ -38,6 +38,22 @@ def test_byte_scan_skips_mdat(tmp_path):
     assert not provenance(video_info(p)).get("hints", {}).get("generator")
 
 
+@pytest.mark.parametrize("title", ["Creator explainer #openai", "A discussion of Sora and Kling"])
+def test_descriptive_tags_are_not_generator_evidence(fps10, tmp_path, title):
+    p = tmp_path / "descriptive.mp4"
+    _ff("-i", str(fps10), "-c", "copy", "-metadata", f"title={title}", str(p))
+    hints = provenance(video_info(p))["hints"]
+    assert "generator" not in hints
+    assert "generator_weak" not in hints
+
+
+def test_explicit_sora_software_tag_is_generator_evidence(fps10, tmp_path):
+    p = tmp_path / "software.mov"
+    _ff("-i", str(fps10), "-c", "copy", "-movflags", "use_metadata_tags",
+        "-metadata", "software=OpenAI Sora", str(p))
+    assert "OpenAI Sora" in provenance(video_info(p))["hints"]["generator"]
+
+
 def test_normalize_whole_survives_bad_shapes():
     w = normalize_whole({"narration": "none", "music": ["x"], "sfx": [{"t": "00:03"}, {"t": None}, "pop"],
                          "segments": [{"start": "1:02.5", "end": "bad"}], "summary": 3})
