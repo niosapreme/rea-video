@@ -47,6 +47,10 @@ bash scripts/install_skill.sh install
 ~/.local/bin/rea-video --version
 ```
 
+If the install directory is missing but an earlier install left dangling links to it, run
+`bash scripts/install_skill.sh install --repair-orphaned-links`.
+This reconnects links to the exact managed paths. Other links and directories still need manual review.
+
 </details>
 
 You get:

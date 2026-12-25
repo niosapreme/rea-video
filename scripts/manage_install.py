@@ -262,6 +262,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--home", type=Path, default=Path.home(), help=argparse.SUPPRESS)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--repair-orphaned-links", action="store_true",
+                        help="During install, reconnect dangling links to the exact managed targets")
     args = parser.parse_args(argv)
     if args.dry_run:
         return execute(args)
@@ -301,9 +303,22 @@ def execute(args: argparse.Namespace) -> int:
     if exists(current) and (not manifest or not current.is_symlink() or os.readlink(current) != f"versions/{manifest.get('active_version')}"):
         raise RuntimeError(f"Unowned or changed active pointer: {current}")
     launcher_target = str(current / "venv/bin/rea-video")
-    check_link(launcher, launcher_target, [manifest.get("launcher_path")] if manifest else [])
+    skill_target = str(current / "skill")
+    launcher_recorded = [str(launcher)] if manifest else []
+    if args.action == "install" and args.repair_orphaned_links and manifest is None:
+        expected = {launcher: launcher_target, **dict.fromkeys(skill_paths, skill_target)}
+        orphaned = [
+            path for path, target in expected.items()
+            if path.is_symlink() and not path.exists() and os.readlink(path) == target
+        ]
+        if launcher in orphaned:
+            launcher_recorded.append(str(launcher))
+        recorded = [str(path) for path in orphaned if path in skill_paths]
+        for path in orphaned:
+            print(f"Reconnecting orphaned managed link: {path}")
+    check_link(launcher, launcher_target, launcher_recorded)
     for path in skill_paths:
-        check_link(path, str(current / "skill"), recorded)
+        check_link(path, skill_target, recorded)
     if destination.exists() and not owned_version(destination, base):
         raise RuntimeError(f"Unowned version directory: {destination}")
     if args.action in ("install", "update"):

@@ -86,6 +86,40 @@ def test_unowned_conflicts(fixture, conflict):
     assert target.exists() or target.is_symlink()
 
 
+def test_repair_orphaned_managed_links(fixture):
+    home, _ = fixture
+    base, launcher = paths(fixture)
+    stale = {
+        launcher: base / "current/venv/bin/rea-video",
+        home / ".claude/skills/rea-video": base / "current/skill",
+        home / ".codex/skills/rea-video": base / "current/skill",
+    }
+    for path, target in stale.items():
+        path.parent.mkdir(parents=True)
+        path.symlink_to(target)
+    inode_before = {path: path.lstat().st_ino for path in stale}
+
+    with pytest.raises(RuntimeError, match="Unowned"):
+        call(fixture)
+    call(fixture, "--dry-run", "--repair-orphaned-links")
+    assert not (base / "current").exists()
+    call(fixture, "--repair-orphaned-links")
+    assert all(path.exists() and path.lstat().st_ino == inode for path, inode in inode_before.items())
+    manifest = json.loads((base / "manifest.json").read_text())
+    assert str(home / ".claude/skills/rea-video") in manifest["skill_links"]
+    assert str(home / ".codex/skills/rea-video") in manifest["skill_links"]
+
+
+def test_repair_refuses_different_symlink_target(fixture):
+    home, _ = fixture
+    target = home / ".claude/skills/rea-video"
+    target.parent.mkdir(parents=True)
+    target.symlink_to(home / "custom-skills/rea-video")
+    with pytest.raises(RuntimeError, match="Unowned"):
+        call(fixture, "--repair-orphaned-links")
+    assert target.readlink() == home / "custom-skills/rea-video"
+
+
 def test_update_rollback_and_uninstall(fixture, monkeypatch):
     call(fixture)
     base, launcher = paths(fixture)
